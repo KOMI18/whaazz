@@ -1,16 +1,19 @@
 import { Request , Response } from 'express';
 import prisma from '../config/prisma.js';
-import { BookingStatus, BookingType } from '../types/booking.js';
-import { addDays, startOfDay, endOfDay, format, getDay } from 'date-fns';
+import { evaluateAvailability } from '../utils/availability.js';
+import { addDays, addMinutes, format, getDay } from 'date-fns';
 
 //Ce contrôleur permet à l'IA de lister tout ce qui est disponible à la réservation pour l'agent en cours.
 export const searchBookingCatalog = async (req: Request, res: Response) => {
   try {
     const { agentId } = req.query;
+    if (typeof agentId !== 'string' || !agentId) {
+      return res.status(400).json({ error: "agentId est requis." });
+    }
     
     // 1. Récupérer toutes les règles d'indisponibilités et disponibilités
     const resources = await prisma.bookableResource.findMany({
-      where: { agentId: String(agentId) },
+      where: { agentId, ...ownerFilter(req) },
       include: { availabilities: true }
     });
 
@@ -84,176 +87,82 @@ export const searchBookingCatalog = async (req: Request, res: Response) => {
   }
 };
 
+const parseDate = (value: unknown): Date | null => {
+  if (typeof value !== 'string' || !value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+// n8n (clé interne) sert tous les commerçants ; un utilisateur n'accède qu'à ses agents
+const ownerFilter = (req: Request) => (req.isSystem ? {} : { agent: { userId: req.userId! } });
+
 export const checkAvailability = async (req: Request, res: Response) => {
   try {
-    const { resourceId, start_date, end_date } = req.body;
+    const { resourceId, start_date, end_date } = req.body ?? {};
+    const start = parseDate(start_date);
+    if (typeof resourceId !== 'string' || !start) {
+      return res.status(400).json({ error: "resourceId et une start_date valide sont requis." });
+    }
 
-    const resource = await prisma.bookableResource.findUnique({
-      where: { id: resourceId },
+    const resource = await prisma.bookableResource.findFirst({
+      where: { id: resourceId, ...ownerFilter(req) },
       include: { availabilities: true, bookings: true }
     });
-
     if (!resource) {
       return res.status(404).json({ error: "Ressource introuvable." });
     }
 
-    const requestedStart = new Date(start_date);
-
-    // =========================================================================
-    // CAS A : TIME_SLOT (Rendez-vous individuel à l'heure)
-    // =========================================================================
-    if (resource.bookingType === BookingType.TIME_SLOT.toString()) {
-      const dayOfWeek = requestedStart.getDay(); // 0 = Dimanche, 1 = Lundi...
-      const requestedTimeStr = requestedStart.toTimeString().substring(0, 5); // "14:30"
-
-      // 1. Vérifier si l'établissement est ouvert ce jour-là à cette heure
-      const isOpen = resource.availabilities.some(av => 
-        av.dayOfWeek === dayOfWeek && 
-        av.startTime && av.endTime &&
-        requestedTimeStr >= av.startTime && requestedTimeStr < av.endTime
-      );
-
-      if (!isOpen) {
-        return res.json({ available: false, message: "L'établissement est fermé ou indisponible à cette heure." });
-      }
-
-      // 2. Vérifier s'il n'y a pas déjà un rendez-vous à la même heure
-      const hasConflict = resource.bookings.some(b => 
-        b.status !== BookingStatus.CANCELLE.toString() && 
-        b.startDate.getTime() === requestedStart.getTime()
-      );
-
-      if (hasConflict) {
-        return res.json({ available: false, message: "Ce créneau horaire est déjà réservé." });
-      }
-
-      return res.json({ available: true, message: "Créneau disponible." });
-    }
-
-    // =========================================================================
-    // CAS B : CAPACITY (Coaching, Événement de groupe)
-    // =========================================================================
-    if (resource.bookingType === BookingType.CAPACITY.toString()) {
-      // Compter le nombre de tickets confirmés ou en attente pour cet événement
-      const activeBookingsCount = resource.bookings.filter(b => 
-        b.status !== BookingStatus.CANCELLE.toString() && 
-        b.startDate.getTime() === requestedStart.getTime()
-      ).length;
-
-      const remainingSeats = resource.maxCapacity - activeBookingsCount;
-
-      if (remainingSeats <= 0) {
-        return res.json({ available: false, message: "Désolé, cette session est complète." });
-      }
-
-      return res.json({ 
-        available: true, 
-        message: `Places disponibles. Il reste ${remainingSeats} places.`,
-        remainingSeats 
-      });
-    }
-
-    // =========================================================================
-    // CAS C : DATE_RANGE (Hébergement, Location de véhicules)
-    // =========================================================================
-    if (resource.bookingType === BookingType.DATE_RANGE.toString()) {
-      if (!end_date) {
-        return res.status(400).json({ error: "Une date de fin (end_date) est requise pour ce type de réservation." });
-      }
-      const requestedEnd = new Date(end_date);
-
-      // Vérifier s'il y a un chevauchement de dates avec une réservation existante
-      const hasOverlap = resource.bookings.some(b => 
-        b.status !== BookingStatus.CANCELLE.toString() && 
-        (requestedStart < (b.endDate || b.startDate) && requestedEnd > b.startDate)
-      );
-
-      if (hasOverlap) {
-        return res.json({ available: false, message: "La ressource n'est pas disponible pour ces dates." });
-      }
-
-      return res.json({ available: true, message: "Dates disponibles." });
-    }
-    // =========================================================================
-    // CAS D : CAPACITY_RECURRENT (Cours collectifs réguliers : Pilates, Yoga...)
-    // =========================================================================
-    if (resource.bookingType === BookingType.CAPACITY_RECURRENT.toString()) {
-      // 1. Formater la date demandée pour extraire uniquement la date (YYYY-MM-DD) et l'heure (HH:mm)
-      const requestedDateStr = requestedStart.toISOString().substring(0, 10); // "2026-06-02"
-      const requestedTimeStr = requestedStart.toTimeString().substring(0, 5); // "10:00"
-
-      console.log("Recherche Session - Date: ", requestedDateStr, " Heure: ", requestedTimeStr);
-
-      // 2. Trouver la session spécifique en base de données
-      const slotConfig = resource.availabilities.find(av => {
-        if (!av.specificDate) return false;
-        
-        const avDateStr = new Date(av.specificDate).toISOString().substring(0, 10);
-        return avDateStr === requestedDateStr && av.startTime === requestedTimeStr;
-      });
-
-      // Si aucune session n'est programmée par le gérant pour ce jour et cette heure précis
-      if (!slotConfig) {
-        return res.json({ 
-          available: false, 
-          message: "Il n'y a aucune session programmée pour ce jour et cette heure." 
-        });
-      }
-
-      // 3. Compter le nombre de réservations actives pour ce créneau exact
-      const activeBookingsCount = resource.bookings.filter(b => 
-        b.status !== BookingStatus.CANCELLE.toString() && 
-        b.startDate.getTime() === requestedStart.getTime()
-      ).length;
-
-      // 4. Calculer les places restantes selon la capacité injectée sur ce créneau spécifique
-      const remainingSeats = slotConfig.maxCapacity - activeBookingsCount;
-
-      if (remainingSeats <= 0) {
-        return res.json({ 
-          available: false, 
-          message: "Désolé, cette séance est complète." 
-        });
-      }
-
-      return res.json({ 
-        available: true, 
-        message: `Il reste ${remainingSeats} places disponibles pour cette séance.`,
-        remainingSeats 
-      });
-    }
-    return res.status(400).json({ error: "Type de réservation inconnu." });
-
+    return res.json(evaluateAvailability(resource, start, parseDate(end_date)));
   } catch (error) {
     console.error(error);
     return res.status(500).json({ error: "Erreur lors de la vérification des disponibilités." });
   }
 };
+
 export const confirmBooking = async (req: Request, res: Response) => {
   try {
-    const { resourceId, start_date, end_date, customer_name, customer_phone } = req.body;
+    const { resourceId, start_date, end_date, customer_name, customer_phone } = req.body ?? {};
 
-    if (!resourceId || !start_date || !customer_name || !customer_phone) {
+    if (typeof resourceId !== 'string' || !resourceId || !start_date || !customer_name || !customer_phone) {
       return res.status(400).json({ error: "Champs obligatoires manquants." });
     }
+    const start = parseDate(start_date);
+    const end = parseDate(end_date);
+    if (!start) return res.status(400).json({ error: "Date de début invalide." });
 
-    // TODO: re-vérifier la disponibilité ici avant d'insérer
+    const result = await prisma.$transaction(async (tx) => {
+      // Verrou par ressource : deux clients ne peuvent pas prendre la dernière place en même temps
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${resourceId}))`;
 
-    const newBooking = await prisma.booking.create({
-      data: {
-        bookableResourceId: resourceId,
-        customerName: customer_name,
-        customerPhone: customer_phone,
-        startDate: new Date(start_date),
-        endDate: end_date ? new Date(end_date) : null,
-        status: "PENDING" // Devient en attente de validation/paiement par le propriétaire
-      }
+      const resource = await tx.bookableResource.findFirst({
+        where: { id: resourceId, ...ownerFilter(req) },
+        include: { availabilities: true, bookings: true }
+      });
+      if (!resource) return { status: 404, error: "Ressource introuvable." };
+
+      const availability = evaluateAvailability(resource, start, end);
+      if (!availability.available) return { status: 409, error: availability.message };
+
+      const booking = await tx.booking.create({
+        data: {
+          bookableResourceId: resourceId,
+          customerName: String(customer_name),
+          customerPhone: String(customer_phone),
+          startDate: start,
+          endDate: end,
+          status: "PENDING" // En attente de validation/paiement par le propriétaire
+        }
+      });
+      return { booking };
     });
 
+    if (!result.booking) {
+      return res.status(result.status!).json({ success: false, error: result.error });
+    }
     return res.json({
       success: true,
       message: "Réservation enregistrée avec succès !",
-      booking: newBooking
+      booking: result.booking
     });
 
   } catch (error) {
@@ -261,6 +170,29 @@ export const confirmBooking = async (req: Request, res: Response) => {
     return res.status(500).json({ error: "Impossible de finaliser la réservation." });
   }
 };
+
+// Validation, annulation ou encaissement par le commerçant
+export const updateBooking = async (req: Request, res: Response) => {
+  const { status, paymentStatus } = req.body ?? {};
+  const validStatus = status === undefined || ['PENDING', 'CONFIRMED', 'CANCELLED'].includes(status);
+  const validPayment = paymentStatus === undefined || ['PAID', 'UNPAID'].includes(paymentStatus);
+  if (!validStatus || !validPayment || (status === undefined && paymentStatus === undefined)) {
+    return res.status(400).json({ error: "Statut invalide." });
+  }
+
+  // Une réservation annulée a libéré sa place : elle ne peut pas être réactivée
+  const updated = await prisma.booking.updateMany({
+    where: {
+      id: req.params.id as string,
+      resource: { agent: { userId: req.userId! } },
+      status: { not: 'CANCELLED' }
+    },
+    data: { status, paymentStatus }
+  });
+  if (updated.count === 0) return res.status(404).json({ error: "Réservation introuvable ou déjà annulée." });
+  res.json({ success: true });
+};
+
 export const createBookableResource = async (req: Request, res: Response) => {
   try {
     const { 
@@ -272,11 +204,18 @@ export const createBookableResource = async (req: Request, res: Response) => {
       duration, 
       maxCapacity, 
       availabilities 
-    } = req.body;
+    } = req.body ?? {};
 
     // 1. Validations de base
     if (!agentId || !title || !bookingType) {
       return res.status(400).json({ error: "Les champs agentId, title et bookingType sont obligatoires." });
+    }
+
+    const agent = await prisma.agent.findFirst({ where: { id: String(agentId), userId: req.userId! } });
+    if (!agent) return res.status(404).json({ error: "Agent introuvable." });
+
+    if (!Number.isFinite(Number(price)) || Number(price) < 0) {
+      return res.status(400).json({ error: "Prix invalide." });
     }
 
     // Ajout de "CAPACITY_RECURRENT" dans la liste des types autorisés
@@ -306,9 +245,9 @@ export const createBookableResource = async (req: Request, res: Response) => {
       data: {
         agentId,
         title,
-        description,
-        userId: req.userId,
-        price: price,
+        description: description ?? '',
+        userId: req.userId!,
+        price: Number(price),
         bookingType,
         duration: finalDuration,
         maxCapacity: finalMaxCapacity, // Reste à 1 par défaut pour TIME_SLOT/DATE_RANGE
@@ -356,18 +295,19 @@ export const getAllBookings = async (req: Request, res: Response) => {
   try {
     const { agentId } = req.query;
     const resources = await prisma.bookableResource.findMany({
-      where: { agentId: String(agentId) },
+      where: { agentId: String(agentId), agent: { userId: req.userId! } },
       include: { availabilities: true }
     });
     res.json(resources);
   } catch (e){
-    console.log('error', e  )
+    console.error(e);
+    res.status(500).json({ error: "Impossible de récupérer les prestations." });
   }
 };
 export const addResourceAvailabilities = async (req: Request, res: Response) => {
   try {
    
-    const { availabilities , id } = req.body; 
+    const { availabilities , id } = req.body ?? {}; 
     // 1. Validation des entrées de base
     if (!id) {
       return res.status(400).json({ error: "L'identifiant du service est obligatoire." });
@@ -378,8 +318,8 @@ export const addResourceAvailabilities = async (req: Request, res: Response) => 
     }
 
     // 2. Vérifier si la ressource existe et récupérer son type de gestion (bookingType)
-    const existingResource = await prisma.bookableResource.findUnique({
-      where: { id },
+    const existingResource = await prisma.bookableResource.findFirst({
+      where: { id: String(id), agent: { userId: req.userId! } },
     });
 
     if (!existingResource) {
@@ -430,25 +370,20 @@ export const addResourceAvailabilities = async (req: Request, res: Response) => 
 };
 export const getUserBookings = async (req: Request, res: Response) => {
   try {
-    // Récupération de l'ID utilisateur injecté par ton middleware d'authentification
-    const userId = (req as any).user?.id || (req as any).userId;
-
-    if (!userId) {
-      return res.status(401).json({ error: "Utilisateur non authentifié." });
-    }
-
     // Récupère les réservations dont la ressource appartient à l'utilisateur connecté
     const bookings = await prisma.booking.findMany({
       where: {
         resource: {
-          userId: userId // Filtre pour s'assurer que la ressource appartient bien au user connecté
+          // Via l'agent : les anciennes ressources n'ont pas de userId
+          agent: { userId: req.userId! }
         }
       },
       include: {
         resource: {
           select: {
             title: true,  // Récupère le nom de la prestation (ex: "Séance Pilates")
-            price: true  // Récupère le tarif de la prestation
+            price: true, // Récupère le tarif de la prestation
+            duration: true
           }
         }
       },
@@ -458,19 +393,21 @@ export const getUserBookings = async (req: Request, res: Response) => {
     });
 
     // Formate les données pour correspondre exactement à ce qu'attend ton frontend
-    const formattedBookings = bookings.map((b) => ({
-      id: b.id,
-      clientName: b.customerName,
-      clientPhone: b.customerPhone,
-      serviceTitle: b.resource?.title || "Prestation inconnue",
-      date: new Date(b.startDate),
-      timeSlot: `${new Date(b.startDate).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} - ${
-        b.endDate ? new Date(b.endDate).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "N/A"
-      }`,
-      price: b.resource?.price || 0,
-      status: b.status, // "PENDING", "CONFIRMED", ou "CANCELLED"
-      paymentStatus: b.status === "CONFIRMED" ? "PAID" : "UNPAID" // Simulation simple ou à adapter selon ton besoin
-    }));
+    const formattedBookings = bookings.map((b) => {
+      // Sans date de fin, on la déduit de la durée de la prestation
+      const end = b.endDate ?? (b.resource.duration ? addMinutes(b.startDate, b.resource.duration) : null);
+      return {
+        id: b.id,
+        clientName: b.customerName,
+        clientPhone: b.customerPhone,
+        serviceTitle: b.resource.title,
+        date: b.startDate,
+        timeSlot: [b.startDate, end].filter((d) => d !== null).map((d) => format(d, 'HH:mm')).join(' - '),
+        price: b.resource.price,
+        status: b.status, // "PENDING", "CONFIRMED", ou "CANCELLED"
+        paymentStatus: b.paymentStatus
+      };
+    });
 
     return res.status(200).json(formattedBookings);
 

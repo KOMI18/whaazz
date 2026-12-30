@@ -14,7 +14,7 @@ enum AGENTSTATUS {
 enum BookingStatus {
   PENDING
   CONFIRMED 
-  CANCELLE
+  CANCELLED
 }
 enum PaymentStatus{
   UNPAID
@@ -96,6 +96,7 @@ model Order {
   paymentRef    String?     @map("payment_ref")
   location      String?
   customer_name String?
+  stockReserved Boolean     @default(false) @map("stock_reserved") // Vrai si le stock a été décrémenté
   createdAt     DateTime    @default(now()) @map("created_at")
   items         OrderItem[]
   @@map("orders")

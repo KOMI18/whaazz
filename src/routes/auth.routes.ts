@@ -1,11 +1,20 @@
 import { Router } from 'express';
-import { register , login  , logout} from '../controllers/auth.controller.js';
-import { authenticate } from '../middlewares/auth.middleware.js';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { register, login, logout } from '../controllers/auth.controller.js';
 const router = Router();
 
-router.post('/login', login);
-router.post('/register', register);
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  // Par IP + email : des clients partageant une IP (proxy, 4G) ne se bloquent pas entre eux.
+  keyGenerator: (req) =>
+    `${ipKeyGenerator(req.ip ?? '')}:${String(req.body?.email ?? '').toLowerCase()}`,
+  message: { error: "Trop de tentatives. Réessayez dans 15 minutes." },
+});
 
-router.post('/logout', authenticate , logout)
-console.log('AUTH ROUTE CHARGEE');
+router.post('/login', limiter, login);
+router.post('/register', limiter, register);
+// Public : un token expiré doit pouvoir être effacé.
+router.post('/logout', logout);
 export default router;

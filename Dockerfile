@@ -22,5 +22,7 @@ RUN npm run build
 # 6. Port interne au container
 EXPOSE 3000
 
-# 7. Lancement (Vérifie bien que ton point d'entrée est aussi dist/src/index.js)
-CMD ["node", "dist/src/index.js"]
+ENV NODE_ENV=production
+
+# 7. Applique les migrations en attente, puis lance l'application
+CMD ["sh", "-c", "npx prisma migrate deploy && exec node dist/src/index.js"]

@@ -11,7 +11,7 @@ const s3Client = new S3Client({
 
 export const StorageService = {
   uploadFile: async (file: Express.Multer.File, folder: string) => {
-    const key = `${folder}/${Date.now()}-${file.originalname}`;
+    const key = `${folder}/${Date.now()}-${file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     
     await s3Client.send(new PutObjectCommand({
       Bucket: process.env.R2_BUCKET_NAME,

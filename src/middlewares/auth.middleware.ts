@@ -1,29 +1,41 @@
+import { timingSafeEqual } from 'crypto';
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
+import { N8N_INTERNAL_KEY } from '../config/env.js';
+import { COOKIE_NAME, verifySession } from '../utils/session.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-key';
-const N8N_INTERNAL_KEY = process.env.N8N_INTERNAL_KEY || 'super-secret-key';
+const isN8nKey = (key: unknown): boolean => {
+  if (typeof key !== 'string') return false;
+  const received = Buffer.from(key);
+  const expected = Buffer.from(N8N_INTERNAL_KEY);
+  return received.length === expected.length && timingSafeEqual(received, expected);
+};
 
-export const authenticate = (req: any, res: Response, next: NextFunction) => {
-  const n8nApiKey = req.headers['x-n8n-api-key'];
-  if (n8nApiKey && n8nApiKey === N8N_INTERNAL_KEY) {
-    console.log('✅ Authentification n8n réussie !');
-    req.userId = 'n8n-system-user'; 
-    return next(); // On s'arrête ici et on passe à la route
+// Accepte soit un utilisateur (cookie), soit n8n (clé interne).
+export const authenticate = (req: Request, res: Response, next: NextFunction) => {
+  if (isN8nKey(req.headers['x-n8n-api-key'])) {
+    req.isSystem = true;
+    return next();
   }
 
-  const token = req.cookies?.whaazz_token; 
-
+  const token = req.cookies?.[COOKIE_NAME];
   if (!token) {
-    console.log('❌ Échec : Aucun token ni clé n8n valide.');
     return res.status(401).json({ error: "Accès refusé. Token ou clé API manquante." });
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: string };
-    req.userId = decoded.userId; 
-    next();
-  } catch (error) {
-    res.status(401).json({ error: "Token invalide ou expiré." });
+    req.userId = verifySession(token);
+  } catch {
+    return res.status(401).json({ error: "Token invalide ou expiré." });
   }
+  next();
+};
+
+export const requireUser = (req: Request, res: Response, next: NextFunction) => {
+  if (!req.userId) return res.status(403).json({ error: "Réservé aux utilisateurs connectés." });
+  next();
+};
+
+export const requireSystem = (req: Request, res: Response, next: NextFunction) => {
+  if (!req.isSystem) return res.status(403).json({ error: "Réservé aux appels internes." });
+  next();
 };

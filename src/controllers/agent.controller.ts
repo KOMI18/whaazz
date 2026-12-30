@@ -8,8 +8,11 @@ const nanoid = customAlphabet('1234567890abcdef', 6);
 
 export const createAgent = async (req: Request, res: Response) => {
   try {
-    const { name , businessName , domain , businessGoal  } = req.body;
+    const { name , businessName , domain , businessGoal  } = req.body ?? {};
     const userId = req.userId;
+    if ([name, businessName, domain, businessGoal].some((v) => typeof v !== 'string' || !v.trim())) {
+      return res.status(400).json({ error: "Tous les champs de l'agent sont obligatoires." });
+    }
     const instanceName = `${name.toLowerCase().replace(/\s+/g, '-')}-${nanoid()}`;
     if (!userId) {
       return res.status(401).json({ 
@@ -28,7 +31,13 @@ export const createAgent = async (req: Request, res: Response) => {
       }
     });
 
-    await EvolutionService.createInstance(instanceName);
+    try {
+      await EvolutionService.createInstance(instanceName);
+    } catch (error) {
+      // Sans instance WhatsApp, l'agent serait inutilisable
+      await prisma.agent.delete({ where: { id: agent.id } });
+      throw error;
+    }
 
     res.status(201).json(agent);
   } catch (error) {
@@ -42,6 +51,9 @@ export const updateAgent = async (req: Request, res: Response) => {
   try {
     const  id  = req.params.id as string;
     const { name, systemPrompt, isActive } = req.body;
+
+    const owned = await prisma.agent.findFirst({ where: { id, userId: req.userId! } });
+    if (!owned) return res.status(404).json({ error: "Agent non trouvé" });
 
     const agent = await prisma.agent.update({
       where: { id },
@@ -57,7 +69,7 @@ export const updateAgent = async (req: Request, res: Response) => {
 export const getAgentQRCode = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const agent = await prisma.agent.findUnique({ where: { id: id as string } });
+    const agent = await prisma.agent.findFirst({ where: { id: id as string, userId: req.userId! } });
 
     if (!agent) return res.status(404).json({ error: "Agent non trouvé" });
 
@@ -74,7 +86,7 @@ export const getAgents = async (req: Request, res: Response) => {
   try {
     const agents = await prisma.agent.findMany({
       where: {
-        userId: req.userId
+        userId: req.userId!
       }
     });
     res.json(agents);
@@ -88,37 +100,23 @@ export const getAgentsId = async (req: Request, res: Response) => {
   try {
     const agents = await prisma.agent.findFirst({
       where: {
-        userId: req.userId,
-        AND : {
-          id : req.params.id as string
-        }
+        id: req.params.id as string,
+        userId: req.userId!
       }
     });
+    if (!agents) return res.status(404).json({ error: "Agent non trouvé" });
     res.json(agents);
   } catch (error) {
     res.status(500).json({ error: "Erreur lors de la recherche des agents." });
   }
 };
-export const getAgentByInstanceName = async (req: Request, res: Response) => {
-  try {
-    const agent = await prisma.agent.findFirst({
-      where: {
-        instanceName: req.params.instanceName as string
-      }
-    });
-    res.json(agent);
-  } catch (error) {
-    res.status(500).json({ error: "Erreur lors de la recherche de l'agent." });
-  }
-};
 export const LogouInstance = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const agent = await prisma.agent.findUnique({ where: { id: id as string } });
+    const agent = await prisma.agent.findFirst({ where: { id: id as string, userId: req.userId! } });
 
     if (!agent) return res.status(404).json({ error: "Agent non rencontré" });
 
-    // On demande à Evolution API le code de connexion
     const connectionData = await EvolutionService.disconectInstance(agent.instanceName);
     await prisma.agent.update({
       where: { id: id as string },
@@ -126,24 +124,40 @@ export const LogouInstance = async (req: Request, res: Response) => {
     });
     res.json(connectionData);
   } catch (error) {
-    res.status(500).json({ error: "Impossible de générer le QR Code." });
+    res.status(500).json({ error: "Impossible de déconnecter l'agent." });
   }
 };
 export const DeleteInstance = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const agent = await prisma.agent.findUnique({ where: { id: id as string } });
+    const agent = await prisma.agent.findFirst({ where: { id: id as string, userId: req.userId! } });
 
     if (!agent) return res.status(404).json({ error: "Agent non rencontré" });
 
-    // On demande à Evolution API le code de connexion
-    const connectionData = await EvolutionService.deleteInstance(agent.instanceName);
-    await prisma.agent.delete({ where: { id: id as string } });
-    
-    res.json(connectionData);
-  } catch (error) {
+    const upcoming = await prisma.booking.count({
+      where: { resource: { agentId: agent.id }, status: { not: 'CANCELLED' }, startDate: { gte: new Date() } }
+    });
+    if (upcoming > 0) {
+      return res.status(409).json({ error: `Cet agent a ${upcoming} réservation(s) à venir. Annulez-les avant de le supprimer.` });
+    }
 
-    console.log(error);
-    res.status(500).json({ error: "Impossible de générer le QR Code." });
+    try {
+      await EvolutionService.deleteInstance(agent.instanceName);
+    } catch (error) {
+      // L'instance peut déjà avoir disparu côté Evolution
+      if ((error as { response?: { status?: number } }).response?.status !== 404) throw error;
+    }
+    const resource = { agentId: agent.id };
+    await prisma.$transaction([
+      prisma.booking.deleteMany({ where: { resource } }),
+      prisma.availability.deleteMany({ where: { resource } }),
+      prisma.bookableResource.deleteMany({ where: resource }),
+      prisma.agent.delete({ where: { id: agent.id } }),
+    ]);
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Impossible de supprimer l'agent." });
   }
 };

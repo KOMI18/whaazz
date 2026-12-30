@@ -8,5 +8,5 @@ export enum BookingType {
 export enum BookingStatus {
     PENDING = "PENDING",
     CONFIRMED = "CONFIRMED",
-    CANCELLE = "CANCELLE" // Correction de la petite faute de frappe sur CANCELLED ;)
+    CANCELLED = "CANCELLED"
 }

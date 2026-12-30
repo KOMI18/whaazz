@@ -6,13 +6,21 @@ import { EvolutionService } from '../services/evolution.service.js';
 
 const nanoid = customAlphabet('1234567890abcdef', 6);
 
+const PAYMENT_INFO_ERROR = "Les informations de paiement doivent être un texte de 200 caractères maximum.";
+const isValidPaymentInfo = (value: unknown): value is string | null | undefined =>
+  value === undefined || value === null || (typeof value === 'string' && value.length <= 200);
+// undefined = champ non modifié ; vide = numéro retiré
+const normalizePaymentInfo = (value: string | null | undefined) =>
+  value === undefined ? undefined : value?.trim() || null;
+
 export const createAgent = async (req: Request, res: Response) => {
   try {
-    const { name , businessName , domain , businessGoal  } = req.body ?? {};
+    const { name , businessName , domain , businessGoal , paymentInfo } = req.body ?? {};
     const userId = req.userId;
     if ([name, businessName, domain, businessGoal].some((v) => typeof v !== 'string' || !v.trim())) {
       return res.status(400).json({ error: "Tous les champs de l'agent sont obligatoires." });
     }
+    if (!isValidPaymentInfo(paymentInfo)) return res.status(400).json({ error: PAYMENT_INFO_ERROR });
     const instanceName = `${name.toLowerCase().replace(/\s+/g, '-')}-${nanoid()}`;
     if (!userId) {
       return res.status(401).json({ 
@@ -27,7 +35,8 @@ export const createAgent = async (req: Request, res: Response) => {
         userId: userId,
         businessName ,
         domain,
-        businessGoal
+        businessGoal,
+        paymentInfo: normalizePaymentInfo(paymentInfo)
       }
     });
 
@@ -50,14 +59,15 @@ export const createAgent = async (req: Request, res: Response) => {
 export const updateAgent = async (req: Request, res: Response) => {
   try {
     const  id  = req.params.id as string;
-    const { name, systemPrompt, isActive } = req.body;
+    const { name, systemPrompt, isActive, paymentInfo } = req.body ?? {};
+    if (!isValidPaymentInfo(paymentInfo)) return res.status(400).json({ error: PAYMENT_INFO_ERROR });
 
     const owned = await prisma.agent.findFirst({ where: { id, userId: req.userId! } });
     if (!owned) return res.status(404).json({ error: "Agent non trouvé" });
 
     const agent = await prisma.agent.update({
       where: { id },
-      data: { name, systemPrompt, isActive }
+      data: { name, systemPrompt, isActive, paymentInfo: normalizePaymentInfo(paymentInfo) }
     });
 
     res.status(200).json(agent);

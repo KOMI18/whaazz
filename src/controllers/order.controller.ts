@@ -130,8 +130,12 @@ export const checkPaymentStatus = async (req: Request, res: Response) => {
     const id = Number(req.params.orderId);
     if (!Number.isInteger(id)) return res.status(400).json({ error: "Commande invalide." });
 
+    // n8n précise le commerçant : un client ne doit pas pouvoir consulter la commande d'un autre commerce
+    const userId = req.isSystem ? req.query.userId : req.userId;
+    if (typeof userId !== 'string' || !userId) return res.status(400).json({ error: "userId est requis." });
+
     const order = await prisma.order.findFirst({
-      where: req.isSystem ? { id } : { id, userId: req.userId! },
+      where: { id, userId },
       select: { status: true, totalAmount: true }
     });
 

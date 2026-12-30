@@ -58,6 +58,7 @@ model Agent {
   domain         String 
   businessName   String  
   businessGoal   String
+  paymentInfo    String?  @map("payment_info") // Numéro(s) Mobile Money communiqués aux clients
   userId         String   @map("user_id")
   user           User     @relation(fields: [userId], references: [id])
   status         AGENTSTATUS @default(DISCONNECTED)

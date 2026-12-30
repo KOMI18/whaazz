@@ -5,9 +5,11 @@ const EVOLUTION_API_KEY = process.env.EVOLUTION_API_KEY;
 
 export const EvolutionService = {
   // 1. Créer l'instance sur le serveur Evolution
-createInstance: async (instanceName: string) => {
+// Avec un numéro, WhatsApp fournit aussi un code à saisir à la place du QR code
+createInstance: async (instanceName: string, number?: string) => {
   const response = await axios.post(`${EVOLUTION_API_URL}/instance/create`, {
     instanceName: instanceName,
+    ...(number && { number }),
     qrcode: true,
     integration: "WHATSAPP-BAILEYS",
     token: process.env.EVOLUTION_INSTANCE_TOKEN,

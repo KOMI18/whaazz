@@ -92,6 +92,45 @@ export const getAgentQRCode = async (req: Request, res: Response) => {
     res.status(500).json({ error: "Impossible de générer le QR Code." });
   }
 };
+/** Connexion par code à 8 caractères, pour qui n'a qu'un seul téléphone. */
+export const pairAgent = async (req: Request, res: Response) => {
+  try {
+    const number = String(req.body?.number ?? '').replace(/\D/g, '').replace(/^00/, '');
+    if (number.length < 10 || number.length > 15) {
+      return res.status(400).json({ error: "Entrez le numéro avec l'indicatif du pays, par exemple 237 6XX XX XX XX." });
+    }
+    const agent = await prisma.agent.findFirst({ where: { id: req.params.id as string, userId: req.userId! } });
+    if (!agent) return res.status(404).json({ error: "Agent non trouvé" });
+
+    const live = await EvolutionService.getConnectionStatus(agent.instanceName).catch((error) => {
+      if (error.response?.status === 404) return null;
+      throw error;
+    });
+    if (live?.instance?.state === 'open') {
+      return res.status(409).json({ error: "Cet agent est déjà relié à WhatsApp." });
+    }
+
+    // Evolution ignore le numéro sur une instance déjà en attente : on la remplace par une neuve
+    const instanceName = `${agent.instanceName.replace(/-[0-9a-f]{6}$/, '')}-${nanoid()}`;
+    const created = await EvolutionService.createInstance(instanceName, number);
+    try {
+      await prisma.agent.update({ where: { id: agent.id }, data: { instanceName } });
+    } catch (error) {
+      await EvolutionService.deleteInstance(instanceName).catch(() => {});
+      throw error;
+    }
+    if (live) {
+      await EvolutionService.deleteInstance(agent.instanceName)
+        .catch((error) => console.error("Ancienne instance non supprimée :", agent.instanceName, error?.message));
+    }
+
+    res.json({ pairingCode: created?.qrcode?.pairingCode ?? null });
+  } catch (error) {
+    console.error("Code de connexion :", (error as Error).message);
+    res.status(500).json({ error: "WhatsApp n'a pas donné de code. Réessayez dans un instant." });
+  }
+};
+
 export const getAgents = async (req: Request, res: Response) => {
   try {
     const agents = await prisma.agent.findMany({

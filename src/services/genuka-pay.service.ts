@@ -20,6 +20,14 @@ export const genukaPayEnabled = () => Boolean(GENUKA_PAY.publicKey && GENUKA_PAY
 export const signRequest = (secret: string, timestamp: string, method: string, path: string, body = '') =>
   crypto.createHmac('sha256', secret).update(`${timestamp}${method}${path}${body}`).digest('hex');
 
+/** Signature d'un webhook : HMAC-SHA256 du corps brut avec le secret du webhook. */
+export const validWebhookSignature = (secret: string, body: Buffer | undefined, signature: unknown) => {
+  if (!secret || !body || typeof signature !== 'string') return false;
+  const expected = Buffer.from(crypto.createHmac('sha256', secret).update(body).digest('hex'));
+  const received = Buffer.from(signature.trim());
+  return received.length === expected.length && crypto.timingSafeEqual(received, expected);
+};
+
 const call = async (method: 'GET' | 'POST', path: string, payload?: object) => {
   const body = payload ? JSON.stringify(payload) : '';
   const timestamp = Math.floor(Date.now() / 1000).toString();

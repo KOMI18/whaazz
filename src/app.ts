@@ -19,7 +19,8 @@ app.set('trust proxy', 1);
 app.use(cookieParser());
 app.use(morgan('dev'));
 app.use(cors(corsOptions));
-app.use(express.json());
+// Le corps brut sert à vérifier la signature des webhooks
+app.use(express.json({ verify: (req, _res, buf) => { (req as Request).rawBody = buf; } }));
 
 app.get('/ping', (req, res) => { res.send('pong 🚀'); });
 app.use('/api', routes);

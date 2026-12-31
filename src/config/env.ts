@@ -20,6 +20,7 @@ export const GENUKA_PAY = {
   url: process.env.GENUKA_PAY_BASE_URL || 'https://api-pay.genuka.com',
   publicKey: process.env.GENUKA_PAY_PUBLIC_KEY ?? '',
   secretKey: process.env.GENUKA_PAY_SECRET_KEY ?? '',
+  webhookSecret: process.env.GENUKA_PAY_WEBHOOK_SECRET ?? '',
 };
 
 export const ALLOWED_ORIGINS = [

@@ -1,9 +1,25 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma.js'; 
 import { StorageService } from '../services/storage.service.js';
-import Anthropic from '@anthropic-ai/sdk';
+import { describeImage } from '../services/gemini.service.js';
 
-const anthropic = new Anthropic(); // clé lue dans ANTHROPIC_API_KEY
+const IMAGE_PROMPT = `Tu es un expert en analyse visuelle et indexation de données. Ton rôle est de décrire très précisément l'objet ou le sujet principal de cette image de manière totalement neutre, sans te limiter à un secteur spécifique (mode, tech, alimentation, maison, etc.).
+
+# INSTRUCTIONS :
+1. SUJET PRINCIPAL : Identifie immédiatement l'objet central ou la scène de l'image.
+2. ATTRIBUTS VISUELS : Précise la couleur prédominante, les formes géométriques, les matériaux apparents (métal, plastique, verre, tissu) et l'aspect général (moderne, vintage, neuf, usé).
+3. MARQUES & TEXTES : Si une marque, un texte important ou un logo est distinctement visible sur l'objet ou l'emballage, mentionne-le textuellement.
+4. NEUTRALE : Ignore l'arrière-plan s'il n'apporte rien à la compréhension de l'objet principal.
+
+# FORMAT DE RÉPONSE ATTENDU (Court, factuel et dense) :
+[Sujet Principal/Catégorie] - [Couleurs & Matériaux] - [Caractéristiques/Détails Distinctifs]
+
+Exemples de résultats attendus :
+- "Téléphone portable - Noir et aluminium - Écran tactile fissuré avec logo Apple visible au dos."
+- "Chaise de bureau - Bleu turquoise et plastique blanc - Modèle ergonomique à roulettes avec accoudoirs réglables."
+- "Bouteille de jus de fruits - Transparent et étiquette verte - Contenu orange avec inscription '100% Pur Jus' rédigée à la main."
+
+Si l'image est floue, vide, ou s'il est impossible d'identifier un objet concret, commence obligatoirement ta réponse par le mot exact 'HORS_SUJET'.`;
 
 // Entier positif ou nul, sinon null
 const parseAmount = (value: unknown): number | null => {
@@ -38,45 +54,7 @@ export const createProduct = async (req: Request, res: Response) => {
     let aiDescription: string | null = null;
     try {
       // 2. Génération de la description visuelle générique multi-secteurs (Vision AI)
-      const aiResponse = await anthropic.messages.create({
-        model: "claude-haiku-5-5",
-        max_tokens: 2048,
-        output_config: { effort: "low" },
-        messages: [
-          {
-            role: "user",
-            content: [
-              { 
-                type: "text", 
-                text: `Tu es un expert en analyse visuelle et indexation de données. Ton rôle est de décrire très précisément l'objet ou le sujet principal de cette image de manière totalement neutre, sans te limiter à un secteur spécifique (mode, tech, alimentation, maison, etc.).
-
-  # INSTRUCTIONS :
-  1. SUJET PRINCIPAL : Identifie immédiatement l'objet central ou la scène de l'image.
-  2. ATTRIBUTS VISUELS : Précise la couleur prédominante, les formes géométriques, les matériaux apparents (métal, plastique, verre, tissu) et l'aspect général (moderne, vintage, neuf, usé).
-  3. MARQUES & TEXTES : Si une marque, un texte important ou un logo est distinctement visible sur l'objet ou l'emballage, mentionne-le textuellement.
-  4. NEUTRALE : Ignore l'arrière-plan s'il n'apporte rien à la compréhension de l'objet principal.
-
-  # FORMAT DE RÉPONSE ATTENDU (Court, factuel et dense) :
-  [Sujet Principal/Catégorie] - [Couleurs & Matériaux] - [Caractéristiques/Détails Distinctifs]
-
-  Exemples de résultats attendus :
-  - "Téléphone portable - Noir et aluminium - Écran tactile fissuré avec logo Apple visible au dos."
-  - "Chaise de bureau - Bleu turquoise et plastique blanc - Modèle ergonomique à roulettes avec accoudoirs réglables."
-  - "Bouteille de jus de fruits - Transparent et étiquette verte - Contenu orange avec inscription '100% Pur Jus' rédigée à la main."
-
-  Si l'image est floue, vide, ou s'il est impossible d'identifier un objet concret, commence obligatoirement ta réponse par le mot exact 'HORS_SUJET'.` 
-              },
-              { 
-                type: "image",
-                source: { type: "url", url: imageUrl } 
-              }
-            ],
-          },
-        ],
-      });
-      if (aiResponse.stop_reason === 'end_turn') {
-        aiDescription = aiResponse.content.find((block) => block.type === 'text')?.text ?? null;
-      }
+      aiDescription = await describeImage(file, IMAGE_PROMPT);
     } catch (error) {
       // Une panne de l'IA ne doit pas empêcher d'ajouter le produit
       console.error('Analyse image indisponible:', error);

@@ -1,8 +1,8 @@
 import axios from 'axios';
 import { Request, Response } from 'express';
-import { SITE_URL } from '../config/env.js';
+import { GENUKA_PAY, SITE_URL } from '../config/env.js';
 import prisma from '../config/prisma.js';
-import { genukaPayEnabled, startCollect } from '../services/genuka-pay.service.js';
+import { genukaPayEnabled, startCollect, validWebhookSignature } from '../services/genuka-pay.service.js';
 import { applyState, failPayment, publicPayment, settle } from '../services/payment.service.js';
 import { canBuy, isPlanId, PLANS } from '../utils/plans.js';
 
@@ -63,4 +63,22 @@ export const getPayment = async (req: Request, res: Response) => {
     await settle(payment).catch((error) => console.error(`Paiement ${payment.id} non vérifié :`, error?.message));
   }
   res.json(await prisma.payment.findFirst({ where, select: publicPayment }));
+};
+
+/** Genuka Pay prévient qu'un paiement a changé. Son état est redemandé à l'API : le contenu reçu ne fait jamais foi. */
+export const genukaWebhook = async (req: Request, res: Response) => {
+  if (!validWebhookSignature(GENUKA_PAY.webhookSecret, req.rawBody, req.headers['signature'])) {
+    return res.status(401).json({ error: "Signature invalide." });
+  }
+  res.json({ received: true });
+  const { data } = req.body ?? {};
+  const id = data?.metadata?.external_id ?? data?.idempotency_key ?? data?.external_id;
+  if (typeof id !== 'string') return;
+  try {
+    // Le compte est partagé avec d'autres sites : leurs paiements sont inconnus ici, donc ignorés
+    const payment = await prisma.payment.findFirst({ where: { id, status: 'PENDING' } });
+    if (payment) await settle(payment);
+  } catch (error: any) {
+    console.error(`Webhook, paiement ${id} non vérifié :`, error?.message);
+  }
 };

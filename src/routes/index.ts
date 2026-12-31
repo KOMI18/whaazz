@@ -7,9 +7,11 @@ import authRoutes from './auth.routes.js';
 import bookingRoutes from './booking.route.js'; 
 import {authenticate, requireSystem, requireUser} from '../middlewares/auth.middleware.js';
 import webhookRoutes from './webhook.route.js';
+import { genukaWebhook } from '../controllers/payment.controller.js';
 import n8nRoutes from './n8n.routes.js';
 const router = Router();
-router.use('/auth', authRoutes);   
+router.use('/auth', authRoutes);
+router.post('/webhooks/genuka-pay', genukaWebhook); // authentifié par sa signature
 router.use(authenticate);
 router.use('/orders', orderRoutes);
 router.use('/' , n8nRoutes);

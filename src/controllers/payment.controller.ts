@@ -4,13 +4,9 @@ import { GENUKA_PAY, SITE_URL } from '../config/env.js';
 import prisma from '../config/prisma.js';
 import { genukaPayEnabled, startCollect, validWebhookSignature } from '../services/genuka-pay.service.js';
 import { applyState, failPayment, publicPayment, settle } from '../services/payment.service.js';
+import { settleOrder } from '../services/order-payment.service.js';
+import { toE164 } from '../utils/phone.js';
 import { canBuy, isPlanId, PLANS } from '../utils/plans.js';
-
-/** Numéro camerounais au format international, sinon null. */
-const toE164 = (value: unknown) => {
-  const local = String(value ?? '').replace(/\D/g, '').replace(/^(00)?237/, '');
-  return /^6\d{8}$/.test(local) ? `+237${local}` : null;
-};
 
 export const payPlan = async (req: Request, res: Response) => {
   const { plan } = req.body ?? {};
@@ -72,6 +68,18 @@ export const genukaWebhook = async (req: Request, res: Response) => {
   }
   res.json({ received: true });
   const { data } = req.body ?? {};
+  // Lien de paiement d'une commande
+  if (data?.metadata?.source === 'whaazz' && data.metadata.order_id) {
+    const orderId = Number(data.metadata.order_id);
+    if (!Number.isInteger(orderId)) return;
+    try {
+      const order = await prisma.order.findUnique({ where: { id: orderId } });
+      if (order) await settleOrder(order);
+    } catch (error: any) {
+      console.error(`Webhook, commande ${orderId} non vérifiée :`, error?.message);
+    }
+    return;
+  }
   const id = data?.metadata?.external_id ?? data?.idempotency_key ?? data?.external_id;
   if (typeof id !== 'string') return;
   try {

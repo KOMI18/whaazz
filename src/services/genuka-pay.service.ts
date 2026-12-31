@@ -61,3 +61,35 @@ export const findCollect = async (externalId: string): Promise<GenukaPayment | u
   const list: GenukaPayment[] = await call('GET', `/api/v1/payments?filter%5Bsearch%5D=${encodeURIComponent(externalId)}`);
   return list.find((p) => p.idempotency_key === externalId);
 };
+
+/** Page de paiement hébergée par Genuka Pay (https://pay.genuka.com/en/docs/api-reference/checkout). */
+export type Checkout = {
+  token: string;
+  status: string; // CREATED, INITIATED, PROCESSING, SUCCESS, FAILED, EXPIRED, CANCELLED
+  amount: number | string;
+  currency: string;
+  expires_at: string;
+  urls: { checkout: string };
+  payins?: { status: string; net_amount?: number | string | null }[];
+};
+
+export const createCheckout = (payload: {
+  amount: number; currency: 'XAF'; description: string; return_url: string; cancel_url: string; expires_at: string; metadata: object;
+}): Promise<Checkout> => call('POST', '/api/v1/checkout', payload);
+
+export const getCheckout = (token: string): Promise<Checkout> => call('GET', `/api/v1/checkout/${encodeURIComponent(token)}`);
+
+/** Retrait (https://pay.genuka.com/en/docs/api-reference/payouts) : validé à la main par Genuka Pay, sans webhook. */
+export type GenukaPayout = {
+  id: string;
+  status: string;
+  failure?: { message?: string } | null;
+  rejection_reason?: string | null;
+};
+
+export const createPayout = (payload: {
+  amount: number; currency: 'XAF'; country: 'CM'; recipient_phone: string; operator_code: string;
+  recipient_first_name: string; recipient_last_name: string; external_id: string; description: string; metadata: object;
+}): Promise<GenukaPayout> => call('POST', '/api/v1/payouts', payload);
+
+export const getPayout = (id: string): Promise<GenukaPayout> => call('GET', `/api/v1/payouts/${encodeURIComponent(id)}`);

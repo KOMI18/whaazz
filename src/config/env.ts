@@ -23,6 +23,9 @@ export const GENUKA_PAY = {
   webhookSecret: process.env.GENUKA_PAY_WEBHOOK_SECRET ?? '',
 };
 
+/** Délai avant qu'un paiement client soit retirable, selon l'offre Genuka Pay : 14 jours (Free), 7 (Pro), 1 (Enterprise). */
+export const PAYOUT_HOLD_DAYS = Number(process.env.PAYOUT_HOLD_DAYS ?? 14);
+
 export const ALLOWED_ORIGINS = [
   'https://whaazz.invity.site',
   ...(process.env.ORIGIN ?? '').split(',').map((o) => o.trim()).filter(Boolean),

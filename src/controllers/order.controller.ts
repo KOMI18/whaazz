@@ -1,11 +1,16 @@
 import { Request, Response } from 'express';
+import { customAlphabet } from 'nanoid';
 import prisma from '../config/prisma.js';
+import { canPayOnline, payLink, settleOrder } from '../services/order-payment.service.js';
+
+// Minuscules et chiffres : WhatsApp met en italique ce qui est entouré de « _ »
+const newPayToken = customAlphabet('abcdefghijkmnpqrstuvwxyz23456789', 18);
 
 const ORDER_STATUSES = ['PENDING', 'PAID', 'SHIPPED', 'CANCELLED'];
 
 export const createOrder = async (req: Request, res: Response) => {
   try {
-    const { customerPhone, location , customer_name } = req.body ?? {};
+    const { customerPhone, location , customer_name, agentId } = req.body ?? {};
     // n8n précise le commerçant ; un utilisateur ne commande que pour son propre compte
     const userId = req.isSystem ? req.body?.userId : req.userId;
     const productId = Number(req.body?.productId);
@@ -21,6 +26,8 @@ export const createOrder = async (req: Request, res: Response) => {
     const product = await prisma.product.findFirst({ where: { id: productId , userId} });
     if (!product) return res.status(404).json({ error: "Produit non trouvé" });
 
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const agent = typeof agentId === 'string' ? await prisma.agent.findFirst({ where: { id: agentId, userId } }) : null;
     const order = await prisma.$transaction(async (tx) => {
       // Décrément conditionnel : deux commandes simultanées ne peuvent pas vendre le même article
       const reserved = await tx.product.updateMany({
@@ -37,6 +44,8 @@ export const createOrder = async (req: Request, res: Response) => {
           location,
           customer_name,
           userId,
+          agentId: agent?.id ?? null,
+          payToken: canPayOnline(user, product.price * quantity) ? newPayToken() : null,
           stockReserved: true,
           items: {
             create: {
@@ -56,7 +65,8 @@ export const createOrder = async (req: Request, res: Response) => {
     res.status(201).json({
       message: "Commande créée avec succès",
       orderId: order.id,
-      total: order.totalAmount
+      total: order.totalAmount,
+      ...(order.payToken && { paymentLink: payLink(order) })
     });
   } catch (error) {
     console.error(error);
@@ -134,17 +144,18 @@ export const checkPaymentStatus = async (req: Request, res: Response) => {
     const userId = req.isSystem ? req.query.userId : req.userId;
     if (typeof userId !== 'string' || !userId) return res.status(400).json({ error: "userId est requis." });
 
-    const order = await prisma.order.findFirst({
-      where: { id, userId },
-      select: { status: true, totalAmount: true }
-    });
-
+    let order = await prisma.order.findFirst({ where: { id, userId }, include: { user: true } });
     if (!order) return res.status(404).json({ error: "Commande introuvable" });
+    if (order.checkoutToken && !order.paidOnlineAt) {
+      await settleOrder(order).catch((error) => console.error(`Commande ${id} non vérifiée :`, error?.message));
+      order = await prisma.order.findUniqueOrThrow({ where: { id }, include: { user: true } });
+    }
 
     res.json({
       orderId: req.params.orderId,
       status: order.status,
-      isPaid: order.status === 'PAID'
+      isPaid: order.status === 'PAID' || order.status === 'SHIPPED',
+      ...(order.status === 'PENDING' && order.payToken && canPayOnline(order.user, order.totalAmount) && { paymentLink: payLink(order) })
     });
   } catch (error) {
     console.error(error);

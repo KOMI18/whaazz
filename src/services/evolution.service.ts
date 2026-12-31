@@ -29,6 +29,12 @@ createInstance: async (instanceName: string, number?: string) => {
   return response.data;
 },
 
+  sendText: async (instanceName: string, number: string, text: string) => {
+    await axios.post(`${EVOLUTION_API_URL}/message/sendText/${encodeURIComponent(instanceName)}`, { number, text }, {
+      headers: { 'apikey': EVOLUTION_API_KEY }, timeout: 20_000
+    });
+  },
+
   // 2. Récupérer le QR Code si l'instance existe déjà
   getQRCode: async (instanceName: string) => {
     const instanceToken = process.env.EVOLUTION_INSTANCE_TOKEN || "mon_secret_fixe";

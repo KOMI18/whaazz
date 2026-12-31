@@ -51,4 +51,3 @@ export const changePassword = async (req: Request, res: Response) => {
   res.json({ message: "Mot de passe modifié." });
 };
 
-/** Enregistre la demande ; l'offre est activée après paiement avec src/scripts/set-plan.ts. */

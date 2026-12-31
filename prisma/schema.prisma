@@ -37,6 +37,7 @@ model User {
   planUntil     DateTime? @map("plan_until") // fin de la période payée ; vide = sans échéance
   planRequested String?   @map("plan_requested")
   monthlyContacts MonthlyContact[]
+  payments  Payment[]
   agents    Agent[]
   products  Product[]
   bookableRessource BookableResource[]
@@ -51,6 +52,25 @@ model User {
 //   user        User @relation(fields: [userId] , references: [id])
   
 // } 
+
+/// Paiement d'une offre par Mobile Money (Genuka Pay)
+model Payment {
+  id         String    @id @default(cuid()) // envoyé à Genuka Pay comme external_id
+  userId     String    @map("user_id")
+  user       User      @relation(fields: [userId], references: [id])
+  plan       String
+  amount     Int
+  phone      String
+  status     String    @default("PENDING") // PENDING, SUCCESS, FAILED
+  trackId    String?   @map("track_id")
+  failure    String?
+  pendingFor String?   @unique @map("pending_for") // userId tant que le paiement est en attente : un seul à la fois
+  createdAt  DateTime  @default(now()) @map("created_at")
+  paidAt     DateTime? @map("paid_at")
+
+  @@index([userId, createdAt])
+  @@map("payments")
+}
 
 // --- MULTI-AGENT MANAGEMENT ---
 model Agent {

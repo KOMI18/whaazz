@@ -15,6 +15,13 @@ export const N8N_INTERNAL_KEY = required('N8N_INTERNAL_KEY');
 /** Adresse du site, utilisée dans les liens envoyés par email. */
 export const SITE_URL = process.env.SITE_URL || 'https://whaazz.invity.site';
 
+/** Clés Genuka Pay (pk_/sk_) : sans elles, le paiement en ligne est refusé. */
+export const GENUKA_PAY = {
+  url: process.env.GENUKA_PAY_BASE_URL || 'https://api-pay.genuka.com',
+  publicKey: process.env.GENUKA_PAY_PUBLIC_KEY ?? '',
+  secretKey: process.env.GENUKA_PAY_SECRET_KEY ?? '',
+};
+
 export const ALLOWED_ORIGINS = [
   'https://whaazz.invity.site',
   ...(process.env.ORIGIN ?? '').split(',').map((o) => o.trim()).filter(Boolean),

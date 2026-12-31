@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { changePassword, getAccount, requestPlan, updateAccount } from '../controllers/account.controller.js';
+import { changePassword, getAccount, updateAccount } from '../controllers/account.controller.js';
+import { getPayment, payPlan } from '../controllers/payment.controller.js';
 const router = Router();
 
 const limiter = () => rateLimit({
@@ -13,6 +14,7 @@ const limiter = () => rateLimit({
 router.get('/', getAccount);
 router.put('/', updateAccount);
 router.post('/password', limiter(), changePassword);
-router.post('/plan', limiter(), requestPlan);
+router.post('/payments', limiter(), payPlan);
+router.get('/payments/:id', getPayment);
 
 export default router;

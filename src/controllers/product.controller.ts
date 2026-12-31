@@ -1,9 +1,9 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma.js'; 
 import { StorageService } from '../services/storage.service.js';
-import OpenAI from 'openai';
+import Anthropic from '@anthropic-ai/sdk';
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+const anthropic = new Anthropic(); // clé lue dans ANTHROPIC_API_KEY
 
 // Entier positif ou nul, sinon null
 const parseAmount = (value: unknown): number | null => {
@@ -38,8 +38,10 @@ export const createProduct = async (req: Request, res: Response) => {
     let aiDescription: string | null = null;
     try {
       // 2. Génération de la description visuelle générique multi-secteurs (Vision AI)
-      const aiResponse = await openai.chat.completions.create({
-        model: "gpt-4o",
+      const aiResponse = await anthropic.messages.create({
+        model: "claude-haiku-5-5",
+        max_tokens: 2048,
+        output_config: { effort: "low" },
         messages: [
           {
             role: "user",
@@ -65,14 +67,16 @@ export const createProduct = async (req: Request, res: Response) => {
   Si l'image est floue, vide, ou s'il est impossible d'identifier un objet concret, commence obligatoirement ta réponse par le mot exact 'HORS_SUJET'.` 
               },
               { 
-                type: "image_url", 
-                image_url: { url: imageUrl } 
+                type: "image",
+                source: { type: "url", url: imageUrl } 
               }
             ],
           },
         ],
       });
-      aiDescription = aiResponse.choices[0]?.message.content ?? null;
+      if (aiResponse.stop_reason === 'end_turn') {
+        aiDescription = aiResponse.content.find((block) => block.type === 'text')?.text ?? null;
+      }
     } catch (error) {
       // Une panne de l'IA ne doit pas empêcher d'ajouter le produit
       console.error('Analyse image indisponible:', error);

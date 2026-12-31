@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { currentMonth, currentPlan } from '../src/utils/plans.js';
+import { canBuy, currentMonth, currentPlan, extendedUntil } from '../src/utils/plans.js';
 import { cleanContacts, shouldReply } from '../src/utils/reply-rules.js';
 
 test('offre expirée ou inconnue : retour à Découverte', () => {
@@ -28,4 +28,17 @@ test('nettoyage des numéros', () => {
   assert.deepEqual(cleanContacts(['+237 699 00 00 01', '00237699000001']), ['237699000001']);
   assert.equal(cleanContacts(['12']), null);
   assert.equal(cleanContacts('699000001'), null);
+});
+
+test('achat : renouveler ou monter, jamais écraser une offre plus grande ou sans échéance', () => {
+  const now = new Date('2026-12-31T12:00:00Z');
+  const later = new Date('2027-01-10T12:00:00Z');
+  assert.equal(canBuy({ plan: 'DECOUVERTE', planUntil: null }, 'DECOUVERTE', now), false);
+  assert.equal(canBuy({ plan: 'DECOUVERTE', planUntil: null }, 'COMMERCE', now), true);
+  assert.equal(canBuy({ plan: 'PRO', planUntil: later }, 'PRO', now), true);
+  assert.equal(canBuy({ plan: 'PRO', planUntil: later }, 'COMMERCE', now), false);
+  assert.equal(canBuy({ plan: 'PRO', planUntil: new Date('2026-12-01') }, 'COMMERCE', now), true);
+  assert.equal(canBuy({ plan: 'BUSINESS', planUntil: null }, 'BUSINESS', now), false);
+  assert.equal(extendedUntil({ plan: 'PRO', planUntil: later }, 'PRO', 1, now).toISOString().slice(0, 10), '2027-02-10');
+  assert.equal(extendedUntil({ plan: 'COMMERCE', planUntil: later }, 'PRO', 1, now).toISOString().slice(0, 10), '2027-01-31');
 });

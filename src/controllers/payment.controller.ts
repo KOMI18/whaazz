@@ -1,0 +1,66 @@
+import axios from 'axios';
+import { Request, Response } from 'express';
+import { SITE_URL } from '../config/env.js';
+import prisma from '../config/prisma.js';
+import { genukaPayEnabled, startCollect } from '../services/genuka-pay.service.js';
+import { applyState, failPayment, publicPayment, settle } from '../services/payment.service.js';
+import { canBuy, isPlanId, PLANS } from '../utils/plans.js';
+
+/** Numéro camerounais au format international, sinon null. */
+const toE164 = (value: unknown) => {
+  const local = String(value ?? '').replace(/\D/g, '').replace(/^(00)?237/, '');
+  return /^6\d{8}$/.test(local) ? `+237${local}` : null;
+};
+
+export const payPlan = async (req: Request, res: Response) => {
+  const { plan } = req.body ?? {};
+  if (!isPlanId(plan) || PLANS[plan].price === 0) return res.status(400).json({ error: "Offre inconnue." });
+  const phone = toE164(req.body.phone);
+  if (!phone) return res.status(400).json({ error: "Entrez un numéro MTN ou Orange du Cameroun, par exemple 6XX XX XX XX." });
+  if (!genukaPayEnabled()) return res.status(503).json({ error: "Le paiement en ligne est indisponible pour le moment." });
+
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.userId! } });
+  if (!canBuy(user, plan)) return res.status(409).json({ error: "Votre offre actuelle est déjà égale ou supérieure." });
+
+  let payment;
+  try {
+    payment = await prisma.payment.create({ data: { userId: user.id, plan, amount: PLANS[plan].price, phone, pendingFor: user.id } });
+  } catch (error: any) {
+    if (error?.code !== 'P2002') throw error;
+    return res.status(409).json({ error: "Un paiement est déjà en attente. Validez-le sur votre téléphone ou patientez quelques minutes." });
+  }
+
+  let token: string | null = null;
+  let redirectUrl: string | null = null;
+  try {
+    const state = await startCollect({
+      amount: payment.amount, currency: 'XAF', payer_phone: phone, external_id: payment.id,
+      return_url: `${SITE_URL}/dashboard/parametres`,
+      metadata: { description: `Whaazz, offre ${PLANS[plan].label}`, country: 'CM' },
+    });
+    token = state.payment_token ?? null;
+    redirectUrl = state.redirect_url ?? null;
+    payment = await prisma.payment.update({ where: { id: payment.id }, data: { trackId: state.track_id } });
+    await applyState(payment, state);
+  } catch (error: any) {
+    const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+    console.error(`Paiement ${payment.id} :`, status ?? '', error?.message);
+    // Refus net : rien n'a été débité. Sinon (coupure, erreur 5xx) l'état est inconnu : il reste en attente et sera vérifié.
+    if (status && status < 500) {
+      await failPayment(payment.id, "La demande de paiement a été refusée.");
+      return res.status(502).json({ error: "Le paiement n'a pas pu être lancé. Vérifiez le numéro puis réessayez." });
+    }
+  }
+  const fresh = await prisma.payment.findUniqueOrThrow({ where: { id: payment.id }, select: publicPayment });
+  res.status(201).json({ ...fresh, token, redirectUrl });
+};
+
+export const getPayment = async (req: Request, res: Response) => {
+  const where = { id: String(req.params.id), userId: req.userId! };
+  const payment = await prisma.payment.findFirst({ where });
+  if (!payment) return res.status(404).json({ error: "Paiement introuvable." });
+  if (payment.status === 'PENDING') {
+    await settle(payment).catch((error) => console.error(`Paiement ${payment.id} non vérifié :`, error?.message));
+  }
+  res.json(await prisma.payment.findFirst({ where, select: publicPayment }));
+};

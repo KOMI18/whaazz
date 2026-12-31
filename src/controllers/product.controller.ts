@@ -126,7 +126,10 @@ export const searchProducts = async (req: Request, res: Response) => {
       .split(/\s+/)
       .filter(word => word.length > 2); // On ignore les petits mots comme "le", "de"
 
-        if (keywords.length === 0) return res.json([]);
+        // Demande générale (« que vendez-vous ? », q = "*") : on renvoie le catalogue
+        if (keywords.length === 0) {
+          return res.json(await prisma.product.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 20 }));
+        }
 
         const products = await prisma.product.findMany({
           where: {

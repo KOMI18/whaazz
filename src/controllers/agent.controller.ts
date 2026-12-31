@@ -3,6 +3,7 @@ import prisma from '../config/prisma.js';
 import { customAlphabet } from 'nanoid';
 import { EvolutionService } from '../services/evolution.service.js';
 import { currentPlan } from '../utils/plans.js';
+import { isHelpKind, writeInstructions } from '../services/gemini.service.js';
 import { cleanContacts, isReplyMode } from '../utils/reply-rules.js';
 
 
@@ -63,6 +64,30 @@ export const createAgent = async (req: Request, res: Response) => {
   }
 };
 
+
+/** Aide à la rédaction : renvoie une proposition, sans rien enregistrer. */
+export const helpWrite = async (req: Request, res: Response) => {
+  const { kind } = req.body ?? {};
+  const read = (key: string, max: number) => {
+    const value = req.body?.[key];
+    return typeof value === 'string' ? value.trim().slice(0, max) : '';
+  };
+  const request = read('request', 3000);
+  if (!isHelpKind(kind)) return res.status(400).json({ error: "Demande invalide." });
+  if (req.file && !/^(audio|video)\/(webm|mp4|ogg|mpeg|wav|aac)\b/.test(req.file.mimetype)) {
+    return res.status(400).json({ error: "Ce format audio n'est pas pris en charge." });
+  }
+  if (!request && !req.file?.size) return res.status(400).json({ error: "Écrivez ou dites ce que l'agent doit faire." });
+  try {
+    const business = [read('businessName', 120), read('domain', 120)].filter(Boolean).join(', ');
+    const text = await writeInstructions({ kind, request, current: read('current', 5000), business, audio: req.file });
+    if (!text) return res.status(422).json({ error: "Je n'ai pas bien compris. Reformulez, ou parlez plus près du micro." });
+    res.json({ text });
+  } catch (error) {
+    console.error(error);
+    res.status(502).json({ error: "L'aide à la rédaction est indisponible. Réessayez dans un instant." });
+  }
+};
 
 export const updateAgent = async (req: Request, res: Response) => {
   try {

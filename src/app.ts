@@ -28,7 +28,7 @@ app.use('/api', routes);
 app.use((error: any, req: Request, res: Response, next: NextFunction) => {
   if (res.headersSent) return next(error);
   if (error instanceof multer.MulterError) {
-    return res.status(400).json({ error: "Image invalide (5 Mo maximum)." });
+    return res.status(400).json({ error: "Fichier invalide (5 Mo maximum)." });
   }
   const status = Number(error?.status) || 500;
   if (status >= 500) console.error(error);

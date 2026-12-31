@@ -2,6 +2,8 @@ import { Request, Response } from 'express';
 import prisma from '../config/prisma.js';
 import { customAlphabet } from 'nanoid';
 import { EvolutionService } from '../services/evolution.service.js';
+import { currentPlan } from '../utils/plans.js';
+import { cleanContacts, isReplyMode } from '../utils/reply-rules.js';
 
 
 const nanoid = customAlphabet('1234567890abcdef', 6);
@@ -26,6 +28,12 @@ export const createAgent = async (req: Request, res: Response) => {
       return res.status(401).json({ 
         error: "Non autorisé : ID utilisateur manquant dans le token." 
       });
+    }
+    const user = await prisma.user.findUnique({ where: { id: userId }, include: { _count: { select: { agents: true } } } });
+    if (!user) return res.status(401).json({ error: "Compte introuvable." });
+    const { label, agents: maxAgents } = currentPlan(user);
+    if (user._count.agents >= maxAgents) {
+      return res.status(403).json({ error: `L'offre ${label} comprend ${maxAgents} agent${maxAgents > 1 ? 's' : ''}. Changez d'offre dans Paramètres pour en ajouter.` });
     }
     const agent = await prisma.agent.create({
       data: {
@@ -59,15 +67,26 @@ export const createAgent = async (req: Request, res: Response) => {
 export const updateAgent = async (req: Request, res: Response) => {
   try {
     const  id  = req.params.id as string;
-    const { name, systemPrompt, isActive, paymentInfo } = req.body ?? {};
+    const { name, systemPrompt, isActive, paymentInfo, businessName, domain, businessGoal, replyMode } = req.body ?? {};
     if (!isValidPaymentInfo(paymentInfo)) return res.status(400).json({ error: PAYMENT_INFO_ERROR });
+    if ([name, businessName, domain, businessGoal].some((v) => v !== undefined && (typeof v !== 'string' || !v.trim()))) {
+      return res.status(400).json({ error: "Le nom, l'entreprise, l'activité et l'objectif sont obligatoires." });
+    }
+    if (replyMode !== undefined && !isReplyMode(replyMode)) return res.status(400).json({ error: "Choix de contacts invalide." });
+    const contacts = req.body?.contacts === undefined ? undefined : cleanContacts(req.body.contacts);
+    if (contacts === null) {
+      return res.status(400).json({ error: "Vérifiez les numéros : 8 à 15 chiffres chacun, 500 numéros maximum." });
+    }
 
     const owned = await prisma.agent.findFirst({ where: { id, userId: req.userId! } });
     if (!owned) return res.status(404).json({ error: "Agent non trouvé" });
+    if ((replyMode ?? owned.replyMode) === 'ONLY' && (contacts ?? owned.contacts).length === 0) {
+      return res.status(400).json({ error: "Ajoutez au moins un numéro, sinon l'agent ne répondra à personne." });
+    }
 
     const agent = await prisma.agent.update({
       where: { id },
-      data: { name, systemPrompt, isActive, paymentInfo: normalizePaymentInfo(paymentInfo) }
+      data: { name, systemPrompt, isActive, businessName, domain, businessGoal, replyMode, contacts, paymentInfo: normalizePaymentInfo(paymentInfo) }
     });
 
     res.status(200).json(agent);

@@ -33,6 +33,10 @@ model User {
   name      String?
   createdAt DateTime @default(now()) @map("created_at")
   modules   String[]
+  plan          String    @default("DECOUVERTE") // voir src/utils/plans.ts
+  planUntil     DateTime? @map("plan_until") // fin de la période payée ; vide = sans échéance
+  planRequested String?   @map("plan_requested")
+  monthlyContacts MonthlyContact[]
   agents    Agent[]
   products  Product[]
   bookableRessource BookableResource[]
@@ -59,6 +63,8 @@ model Agent {
   businessName   String  
   businessGoal   String
   paymentInfo    String?  @map("payment_info") // Numéro(s) Mobile Money communiqués aux clients
+  replyMode      String   @default("ALL") @map("reply_mode") // ALL, ONLY, EXCEPT ou PAUSED
+  contacts       String[] @default([]) // numéros visés par ONLY et EXCEPT
   userId         String   @map("user_id")
   user           User     @relation(fields: [userId], references: [id])
   status         AGENTSTATUS @default(DISCONNECTED)
@@ -68,6 +74,17 @@ model Agent {
   bookableResources BookableResource[]
 
   @@map("agents")
+}
+
+// Un client compte une fois par mois, quel que soit le nombre de messages
+model MonthlyContact {
+  userId String @map("user_id")
+  month  String // "2026-12"
+  phone  String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, month, phone])
+  @@map("monthly_contacts")
 }
 
 // --- E-COMMERCE LOGIC ---

@@ -1,5 +1,9 @@
 import prisma from "../config/prisma.js";
 import {Response, Request} from "express";
+import { countContact } from "../services/usage.service.js";
+import { shouldReply } from "../utils/reply-rules.js";
+
+const ANSWERED_TYPES = ["conversation", "imageMessage", "audioMessage"];
 
 export const handleEvolutionWebhook = async (req: Request, res: Response) => {
   try {
@@ -17,15 +21,16 @@ export const handleEvolutionWebhook = async (req: Request, res: Response) => {
         break;
       }
 
-      case "messages.upsert":
-        const workflowData = await prisma.agent.findFirst({
-          where: {
-            instanceName: instance
-          }
-         
-        });
-       
-        return res.status(200).json(workflowData);
+      case "messages.upsert": {
+        const agent = await prisma.agent.findUnique({ where: { instanceName: instance }, include: { user: true } });
+        if (!agent) return res.json({});
+        const { user, ...workflowData } = agent;
+        // Sans agent dans la réponse, n8n s'arrête et le client ne reçoit rien
+        const phone = String(data?.from ?? '').split('@')[0].replace(/\D/g, '');
+        if (!shouldReply(agent.replyMode, agent.contacts, phone)) return res.json({});
+        if (phone && ANSWERED_TYPES.includes(data?.type) && !(await countContact(user, phone))) return res.json({});
+        return res.json(workflowData);
+      }
     }
 
     res.status(200).send("OK");

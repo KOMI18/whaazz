@@ -1,6 +1,7 @@
 import {Router} from 'express';
 import productRoutes from './product.routes.js';
 import orderRoutes from './order.routes.js';
+import accountRoutes from './account.routes.js';
 import agentRoutes from './agent.routes.js';
 import authRoutes from './auth.routes.js';
 import bookingRoutes from './booking.route.js'; 
@@ -14,6 +15,7 @@ router.use('/orders', orderRoutes);
 router.use('/' , n8nRoutes);
 router.use('/webhook', requireSystem, webhookRoutes);
 router.use('/products', requireUser, productRoutes);
+router.use('/account', requireUser, accountRoutes);
 router.use('/agents', requireUser, agentRoutes);
 router.use('/booking', bookingRoutes);
 export default router;

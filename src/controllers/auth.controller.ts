@@ -6,7 +6,7 @@ import { emailEnabled, sendEmail } from '../services/email.service.js';
 import { createResetToken, isResetTokenValid, resetTokenUserId } from '../utils/reset-token.js';
 import { clearSessionCookie, startSession } from '../utils/session.js';
 
-const MODULES = ['booking_management', 'salling_product', 'faq_support', 'smart_reminders', 'lead_generation'];
+export const MODULES = ['booking_management', 'salling_product', 'faq_support', 'smart_reminders', 'lead_generation'];
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const register = async (req: Request, res: Response) => {

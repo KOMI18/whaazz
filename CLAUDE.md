@@ -82,7 +82,7 @@ Le code et les tests suffisent pour ce dépôt et pour le site. Pour agir sur n8
 - Refonte du site public, inscription, accueil guidé, espace commerçant, SEO, pages légales.
 - Connexion WhatsApp par QR code ou par code, mot de passe oublié, filtres du catalogue.
 - Offres avec limites, paiement des offres par Mobile Money.
-- Choix des contacts auxquels l'agent répond ; aide IA à la rédaction, au texte ou à la voix.
+- Choix des contacts auxquels l'agent répond ; aide IA à la rédaction, au texte ou à la voix (consignes de l'agent, description des produits).
 - Passage d'OpenAI à Gemini ; l'agent consulte le catalogue avant de répondre et ne salue qu'une fois.
 - Lien de paiement pour les clients, solde et retrait pour les commerçants.
 

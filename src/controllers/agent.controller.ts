@@ -77,10 +77,10 @@ export const helpWrite = async (req: Request, res: Response) => {
   if (req.file && !/^(audio|video)\/(webm|mp4|ogg|mpeg|wav|aac)\b/.test(req.file.mimetype)) {
     return res.status(400).json({ error: "Ce format audio n'est pas pris en charge." });
   }
-  if (!request && !req.file?.size) return res.status(400).json({ error: "Écrivez ou dites ce que l'agent doit faire." });
+  if (!request && !req.file?.size) return res.status(400).json({ error: kind === 'product' ? "Écrivez ou dites comment est le produit." : "Écrivez ou dites ce que l'agent doit faire." });
   try {
     const business = [read('businessName', 120), read('domain', 120)].filter(Boolean).join(', ');
-    const text = await writeInstructions({ kind, request, current: read('current', 5000), business, audio: req.file });
+    const text = await writeInstructions({ kind, request, current: read('current', 5000), business, product: read('product', 200), audio: req.file });
     if (!text) return res.status(422).json({ error: "Je n'ai pas bien compris. Reformulez, ou parlez plus près du micro." });
     res.json({ text });
   } catch (error) {

@@ -35,7 +35,7 @@ export const updateAccount = async (req: Request, res: Response) => {
   });
   // Le site lit les activités dans la session : on la renouvelle
   startSession(req, res, user);
-  res.json({ id: user.id, name: user.name, email: user.email, module: user.modules });
+  res.json({ id: user.id, name: user.name, email: user.email, module: user.modules, admin: user.isAdmin });
 };
 
 export const changePassword = async (req: Request, res: Response) => {

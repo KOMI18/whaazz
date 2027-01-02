@@ -5,7 +5,7 @@ import type { Payout, Prisma } from '../generated/prisma/client.js';
 import { computeWallet } from '../utils/wallet.js';
 import { createPayout, genukaPayEnabled, GenukaPayout, getPayout } from './genuka-pay.service.js';
 
-const RELEASED = ['FAILED', 'CANCELLED']; // l'argent revient dans le solde
+export const RELEASED = ['FAILED', 'CANCELLED']; // l'argent revient dans le solde
 
 export const readWallet = async (userId: string, db: Prisma.TransactionClient = prisma) => {
   const orders = await db.order.findMany({ where: { userId, paidOnlineAt: { not: null } }, select: { netAmount: true, paidOnlineAt: true } });

@@ -37,6 +37,13 @@ model User {
   planUntil     DateTime? @map("plan_until") // fin de la période payée ; vide = sans échéance
   planRequested String?   @map("plan_requested")
   onlinePayments Boolean @default(true) @map("online_payments") // l'agent donne aussi un lien de paiement
+  isAdmin    Boolean   @default(false) @map("is_admin") // accès à l'administration, donné seulement par src/scripts/set-admin.ts
+  lastSeenAt DateTime? @map("last_seen_at") // dernière visite dans l'espace commerçant
+  activeDays ActiveDay[]
+  suspendedAt     DateTime? @map("suspended_at") // compte bloqué par l'administration
+  suspendedReason String?   @map("suspended_reason") // interne, jamais montré au commerçant
+  adminNote       String?   @map("admin_note")
+  adminActions    AdminAction[]
   payouts   Payout[]
   monthlyContacts MonthlyContact[]
   payments  Payment[]
@@ -55,12 +62,38 @@ model User {
   
 // } 
 
+/// Journal des actions faites par l'administration sur un compte
+model AdminAction {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  admin     String // email de l'administrateur
+  title     String
+  detail    String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("admin_actions")
+}
+
+/// Jours où le commerçant a ouvert son espace (heure de Douala)
+model ActiveDay {
+  userId String   @map("user_id")
+  day    String // "2026-12-31"
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@index([day])
+  @@map("active_days")
+}
+
 /// Paiement d'une offre par Mobile Money (Genuka Pay)
 model Payment {
   id         String    @id @default(cuid()) // envoyé à Genuka Pay comme external_id
   userId     String    @map("user_id")
   user       User      @relation(fields: [userId], references: [id])
   plan       String
+  months     Int       @default(1)
   amount     Int
   phone      String
   status     String    @default("PENDING") // PENDING, SUCCESS, FAILED

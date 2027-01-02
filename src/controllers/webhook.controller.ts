@@ -25,6 +25,7 @@ export const handleEvolutionWebhook = async (req: Request, res: Response) => {
         const agent = await prisma.agent.findUnique({ where: { instanceName: instance }, include: { user: true } });
         if (!agent) return res.json({});
         const { user, ...workflowData } = agent;
+        if (user.suspendedAt) return res.json({});
         // Sans agent dans la réponse, n8n s'arrête et le client ne reçoit rien
         const phone = String(data?.from ?? '').split('@')[0].replace(/\D/g, '');
         if (!shouldReply(agent.replyMode, agent.contacts, phone)) return res.json({});

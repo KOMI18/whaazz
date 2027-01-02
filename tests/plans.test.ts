@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canBuy, currentMonth, currentPlan, extendedUntil } from '../src/utils/plans.js';
+import { canBuy, currentMonth, currentPlan, extendedUntil, MAX_PAYMENT, planPrice, PlanId, PLANS } from '../src/utils/plans.js';
 import { cleanContacts, shouldReply } from '../src/utils/reply-rules.js';
 
 test('offre expirée ou inconnue : retour à Découverte', () => {
@@ -40,5 +40,22 @@ test('achat : renouveler ou monter, jamais écraser une offre plus grande ou san
   assert.equal(canBuy({ plan: 'PRO', planUntil: new Date('2026-12-01') }, 'COMMERCE', now), true);
   assert.equal(canBuy({ plan: 'BUSINESS', planUntil: null }, 'BUSINESS', now), false);
   assert.equal(extendedUntil({ plan: 'PRO', planUntil: later }, 'PRO', 1, now).toISOString().slice(0, 10), '2027-02-10');
-  assert.equal(extendedUntil({ plan: 'COMMERCE', planUntil: later }, 'PRO', 1, now).toISOString().slice(0, 10), '2027-01-31');
+  assert.equal(extendedUntil({ plan: 'DECOUVERTE', planUntil: null }, 'PRO', 12, now).toISOString().slice(0, 10), '2027-12-31');
+  assert.equal(extendedUntil({ plan: 'PRO', planUntil: new Date('2026-12-01') }, 'PRO', 1, now).toISOString().slice(0, 10), '2027-01-31');
+});
+
+test('passage à une offre plus grande : la valeur du temps restant est gardée', () => {
+  const now = new Date('2026-12-01T12:00:00Z');
+  // 70 jours de Commerce à 15 000 = 30 jours de Pro à 35 000, en plus du mois acheté
+  const until = extendedUntil({ plan: 'COMMERCE', planUntil: new Date(now.getTime() + 70 * 86_400_000) }, 'PRO', 1, now);
+  assert.equal(until.toISOString().slice(0, 10), '2027-01-31');
+  // Vers une offre plus petite (administration seulement), rien n'est converti
+  assert.equal(extendedUntil({ plan: 'PRO', planUntil: until }, 'COMMERCE', 1, now).toISOString().slice(0, 10), '2027-01-01');
+});
+
+test('durées : plus on paie longtemps, moins le mois coûte cher', () => {
+  assert.deepEqual([1, 3, 6, 12].map((m) => planPrice('COMMERCE', m)), [15000, 40500, 76500, 144000]);
+  assert.deepEqual([1, 3, 6, 12].map((m) => planPrice('PRO', m)), [35000, 94500, 178500, 336000]);
+  assert.equal(planPrice('PRO', 2), null);
+  for (const id of Object.keys(PLANS) as PlanId[]) assert.ok(planPrice(id, 6)! <= MAX_PAYMENT);
 });

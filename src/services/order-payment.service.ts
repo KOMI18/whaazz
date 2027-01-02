@@ -10,8 +10,8 @@ const SESSION_MINUTES = 30;
 const OPEN = ['CREATED', 'INITIATED', 'PROCESSING', 'FAILED']; // FAILED : le client peut réessayer sur la même page
 
 /** Limites de Genuka Pay par paiement, en FCFA. */
-export const canPayOnline = (user: { onlinePayments: boolean }, total: number) =>
-  user.onlinePayments && genukaPayEnabled() && total >= 100 && total <= 500_000;
+export const canPayOnline = (user: { onlinePayments: boolean; suspendedAt: Date | null }, total: number) =>
+  user.onlinePayments && !user.suspendedAt && genukaPayEnabled() && total >= 100 && total <= 500_000;
 
 export const payLink = (order: Pick<Order, 'payToken'>) => `${SITE_URL}/payer/${order.payToken}`;
 

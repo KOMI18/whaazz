@@ -3,7 +3,7 @@ import type { Payment } from '../generated/prisma/client.js';
 import { extendedUntil, isPlanId } from '../utils/plans.js';
 import { findCollect, genukaPayEnabled, GenukaPayment, getCollect } from './genuka-pay.service.js';
 
-export const publicPayment = { id: true, plan: true, amount: true, phone: true, status: true, failure: true, createdAt: true } as const;
+export const publicPayment = { id: true, plan: true, months: true, amount: true, phone: true, status: true, failure: true, createdAt: true } as const;
 
 /** Clôt un paiement en attente ; faux s'il l'était déjà. */
 export const failPayment = async (id: string, failure: string) => {
@@ -18,7 +18,7 @@ const activate = (payment: Payment) => prisma.$transaction(async (tx) => {
   });
   if (!count || !isPlanId(payment.plan)) return;
   const user = await tx.user.findUniqueOrThrow({ where: { id: payment.userId } });
-  await tx.user.update({ where: { id: user.id }, data: { plan: payment.plan, planUntil: extendedUntil(user, payment.plan) } });
+  await tx.user.update({ where: { id: user.id }, data: { plan: payment.plan, planUntil: extendedUntil(user, payment.plan, payment.months) } });
 });
 
 /** Applique l'état donné par Genuka Pay. */

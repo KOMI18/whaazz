@@ -12,6 +12,23 @@ export const PLANS = {
 } as const;
 export type PlanId = keyof typeof PLANS;
 
+/** Durées payables d'avance et remise en %. Recopiées dans lib/plans.ts, côté site : garder les deux identiques. */
+export const DURATIONS = [
+  { months: 1, discount: 0 },
+  { months: 3, discount: 10 },
+  { months: 6, discount: 15 },
+  { months: 12, discount: 20 },
+] as const;
+
+/** Limite de Genuka Pay par paiement, en FCFA. */
+export const MAX_PAYMENT = 500_000;
+
+/** Prix total pour la durée, remise déduite. null = durée non proposée. */
+export const planPrice = (plan: PlanId, months: number) => {
+  const duration = DURATIONS.find((d) => d.months === months);
+  return duration ? Math.round((PLANS[plan].price * months * (100 - duration.discount)) / 100) : null;
+};
+
 export const isPlanId = (value: unknown): value is PlanId =>
   typeof value === 'string' && Object.hasOwn(PLANS, value);
 
@@ -24,9 +41,17 @@ export const currentPlan = (user: { plan: string; planUntil: Date | null }, now 
 
 type UserPlan = { plan: string; planUntil: Date | null };
 
-/** Fin de période après paiement : un renouvellement en avance s'ajoute à la période en cours. */
-export const extendedUntil = (user: UserPlan, plan: PlanId, months = 1, now = new Date()) =>
-  addMonths(user.plan === plan && user.planUntil && user.planUntil > now ? user.planUntil : now, months);
+/**
+ * Fin de période après paiement. Le temps déjà payé n'est jamais perdu : il s'ajoute tel quel à un renouvellement,
+ * et sa valeur est convertie en jours quand on passe à une offre plus grande.
+ */
+export const extendedUntil = (user: UserPlan, plan: PlanId, months = 1, now = new Date()) => {
+  const current = currentPlan(user, now);
+  const left = user.planUntil && current.price > 0 ? user.planUntil.getTime() - now.getTime() : 0;
+  if (left > 0 && current.id === plan) return addMonths(user.planUntil!, months);
+  const credit = PLANS[plan].price > current.price ? (left * current.price) / PLANS[plan].price : 0;
+  return new Date(addMonths(now, months).getTime() + credit);
+};
 
 /** On peut renouveler son offre ou en prendre une plus grande, jamais écraser une offre sans échéance ou plus grande. */
 export const canBuy = (user: UserPlan, plan: PlanId, now = new Date()) => {

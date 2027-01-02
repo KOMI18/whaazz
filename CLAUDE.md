@@ -42,14 +42,17 @@ Changer une variable dans Dokploy ne suffit pas : il faut redéployer.
 
 ## Règles métier
 - **Accès** : cookie de session (utilisateur) ou en-tête `x-n8n-api-key` (n8n). Les routes publiques sont avant `router.use(authenticate)` dans `src/routes/index.ts`. Toute requête d'un utilisateur filtre sur son `userId`.
-- **Offres** (`src/utils/plans.ts`) : nombre d'agents et de clients servis par mois. Les prix sont recopiés dans `lib/plans.ts` du site : garder les deux identiques.
+- **Offres** (`src/utils/plans.ts`) : nombre d'agents et de clients servis par mois. Prix, durées (1, 3, 6, 12 mois) et remises (0, 10, 15, 20 %) sont recopiés dans `lib/plans.ts` du site : garder les deux identiques. À la fin de la période, `currentPlan` ramène à Découverte, sans tâche planifiée.
 - **À qui l'agent répond** (`src/utils/reply-rules.ts`) : `ALL`, `ONLY`, `EXCEPT`, `PAUSED`. Les groupes sont ignorés.
 - **Commandes** : le stock baisse à la création et revient à l'annulation. États : PENDING, PAID, SHIPPED, CANCELLED.
+- **Administration** (`/api/admin/*`, `src/services/admin.service.ts`) : statistiques, fiche et clients de chaque commerçant, suspension, offre, note, lien de mot de passe. Réservée aux comptes `is_admin`, vérifiés en base à chaque appel. Le droit se donne seulement dans le terminal du serveur : `node dist/src/scripts/set-admin.js <email> [oui|non]`, puis se reconnecter. Ne jamais le déduire de l'email : les adresses ne sont pas vérifiées à l'inscription. Toute action passe par `act`, qui la note dans `admin_actions`. Les noms et numéros des clients y sont visibles (décision du propriétaire, annoncée dans la page Confidentialité), pas les conversations.
+- **Suspension** (`users.suspended_at`) : connexion et sessions refusées, agents muets (`POST /api/webhook` renvoie `{}`), liens de paiement bloqués. Données et solde gardés. Le motif n'est jamais montré au commerçant.
+- **Visites** : `trackVisit` note la dernière visite et les jours de visite (`active_days`, heure de Douala).
 - **Migrations** : écrire un nouveau dossier dans `prisma/migrations`, ne jamais modifier une migration déjà déployée.
 
 ## Argent : à lire avant de toucher aux paiements
 Trois circuits, tous avec les clés Genuka Pay de Whaazz :
-1. **Offre du commerçant** (`payment.service.ts`) : paiement direct ; prolonge l'offre d'un mois.
+1. **Offre du commerçant** (`payment.service.ts`) : paiement direct ; prolonge l'offre de la durée payée. Passer à une offre plus grande convertit la valeur du temps restant en jours (`extendedUntil`). Maximum 500 000 FCFA par paiement : Business 12 mois se règle à part, puis se donne dans l'administration.
 2. **Lien de paiement du client** (`order-payment.service.ts`) : `create_order_draft` renvoie `paymentLink` (`/payer/<code>` sur le site). Au clic, une page Genuka Pay est créée ou réutilisée. L'argent arrive chez Whaazz et le montant net s'ajoute au solde du commerçant (`orders.net_amount`).
 3. **Retrait** (`wallet.service.ts`) : le commerçant retire son solde vers Orange Money ou MTN MoMo. Genuka Pay valide chaque retrait à la main.
 
@@ -85,6 +88,8 @@ Le code et les tests suffisent pour ce dépôt et pour le site. Pour agir sur n8
 - Choix des contacts auxquels l'agent répond ; aide IA à la rédaction, au texte ou à la voix (consignes de l'agent, description des produits).
 - Passage d'OpenAI à Gemini ; l'agent consulte le catalogue avant de répondre et ne salue qu'une fois.
 - Lien de paiement pour les clients, solde et retrait pour les commerçants.
+- Administration : statistiques, fiche, clients et activité de chaque commerçant, suspension, offre, note interne.
+- Offres payables pour 1, 3, 6 ou 12 mois avec remise.
 
 ## Reste à faire
 1. Passer Gemini en offre payante avant d'avoir de vrais clients.
@@ -92,4 +97,4 @@ Le code et les tests suffisent pour ce dépôt et pour le site. Pour agir sur n8
 3. Vérifier avec Genuka Pay que Whaazz peut encaisser pour d'autres commerçants, et choisir l'offre Genuka Pay et le niveau KYC adaptés. Alternative : « Pay Connect for platforms ».
 4. Tester sur un vrai téléphone : photo, vocal, commande complète.
 5. Compléter les mentions légales (adresse, numéro d'enregistrement).
-6. Idées : lien de paiement pour les rendez-vous, alerte au commerçant à chaque commande payée, page d'administration des soldes et retraits, remboursement.
+6. Idées : lien de paiement pour les rendez-vous, alerte au commerçant à chaque commande payée, rappel au commerçant avant la fin de son offre, remboursement.

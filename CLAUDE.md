@@ -45,6 +45,8 @@ Changer une variable dans Dokploy ne suffit pas : il faut redéployer.
 - **Offres** (`src/utils/plans.ts`) : nombre d'agents et de clients servis par mois. Les prix sont recopiés dans `lib/plans.ts` du site : garder les deux identiques.
 - **À qui l'agent répond** (`src/utils/reply-rules.ts`) : `ALL`, `ONLY`, `EXCEPT`, `PAUSED`. Les groupes sont ignorés.
 - **Commandes** : le stock baisse à la création et revient à l'annulation. États : PENDING, PAID, SHIPPED, CANCELLED.
+- **Administration** (`/api/admin/*`, `src/services/admin.service.ts`) : lecture seule, réservée aux comptes `is_admin`, vérifiés en base à chaque appel. Le droit se donne seulement dans le terminal du serveur : `node dist/src/scripts/set-admin.js <email> [oui|non]`, puis se reconnecter. Ne jamais le déduire de l'email : les adresses ne sont pas vérifiées à l'inscription. Ne jamais y renvoyer de nom, numéro ou message des clients des commerçants.
+- **Visites** : `trackVisit` note la dernière visite et les jours de visite (`active_days`, heure de Douala).
 - **Migrations** : écrire un nouveau dossier dans `prisma/migrations`, ne jamais modifier une migration déjà déployée.
 
 ## Argent : à lire avant de toucher aux paiements
@@ -85,6 +87,7 @@ Le code et les tests suffisent pour ce dépôt et pour le site. Pour agir sur n8
 - Choix des contacts auxquels l'agent répond ; aide IA à la rédaction, au texte ou à la voix (consignes de l'agent, description des produits).
 - Passage d'OpenAI à Gemini ; l'agent consulte le catalogue avant de répondre et ne salue qu'une fois.
 - Lien de paiement pour les clients, solde et retrait pour les commerçants.
+- Administration : statistiques, liste des commerçants, fiche et activité de chacun.
 
 ## Reste à faire
 1. Passer Gemini en offre payante avant d'avoir de vrais clients.
@@ -92,4 +95,4 @@ Le code et les tests suffisent pour ce dépôt et pour le site. Pour agir sur n8
 3. Vérifier avec Genuka Pay que Whaazz peut encaisser pour d'autres commerçants, et choisir l'offre Genuka Pay et le niveau KYC adaptés. Alternative : « Pay Connect for platforms ».
 4. Tester sur un vrai téléphone : photo, vocal, commande complète.
 5. Compléter les mentions légales (adresse, numéro d'enregistrement).
-6. Idées : lien de paiement pour les rendez-vous, alerte au commerçant à chaque commande payée, page d'administration des soldes et retraits, remboursement.
+6. Idées : lien de paiement pour les rendez-vous, alerte au commerçant à chaque commande payée, actions dans l'administration (changer une offre, suspendre un compte), remboursement.

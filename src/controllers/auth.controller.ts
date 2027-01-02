@@ -62,7 +62,7 @@ export const login = async (req: Request, res: Response) => {
 
     startSession(req, res, user);
     res.json({
-       id: user.id, name: user.name, email: user.email , module: user.modules
+       id: user.id, name: user.name, email: user.email , module: user.modules, admin: user.isAdmin
     });
   } catch (error) {
     console.error(error);

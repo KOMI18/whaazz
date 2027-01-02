@@ -3,7 +3,7 @@ import prisma from '../config/prisma.js';
 import { canPayOnline, openCheckout, settleOrder } from '../services/order-payment.service.js';
 
 const include = {
-  user: { select: { name: true, onlinePayments: true } },
+  user: { select: { name: true, onlinePayments: true, suspendedAt: true } },
   items: { select: { quantity: true, product: { select: { name: true } } } },
 } as const;
 const find = (token: unknown) => prisma.order.findUnique({ where: { payToken: String(token) }, include });

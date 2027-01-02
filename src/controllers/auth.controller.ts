@@ -4,6 +4,7 @@ import bcrypt from 'bcrypt';
 import { JWT_SECRET, SITE_URL } from '../config/env.js';
 import { emailEnabled, sendEmail } from '../services/email.service.js';
 import { createResetToken, isResetTokenValid, resetTokenUserId } from '../utils/reset-token.js';
+import { SUSPENDED } from '../middlewares/auth.middleware.js';
 import { clearSessionCookie, startSession } from '../utils/session.js';
 
 export const MODULES = ['booking_management', 'salling_product', 'faq_support', 'smart_reminders', 'lead_generation'];
@@ -59,6 +60,7 @@ export const login = async (req: Request, res: Response) => {
 
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) return res.status(401).json({ error: "Identifiants invalides." });
+    if (user.suspendedAt) return res.status(403).json({ error: SUSPENDED });
 
     startSession(req, res, user);
     res.json({
@@ -75,7 +77,7 @@ export const authOptions = (req: Request, res: Response) => {
   res.json({ passwordReset: emailEnabled() });
 };
 
-const sendResetEmail = async (email: string) => {
+export const sendResetEmail = async (email: string) => {
   const user = await prisma.user.findUnique({ where: { email } });
   if (!user) return;
   // Après # : le lien n'apparaît ni dans les journaux du serveur, ni dans le Referer

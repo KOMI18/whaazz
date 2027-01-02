@@ -40,6 +40,10 @@ model User {
   isAdmin    Boolean   @default(false) @map("is_admin") // accès à l'administration, donné seulement par src/scripts/set-admin.ts
   lastSeenAt DateTime? @map("last_seen_at") // dernière visite dans l'espace commerçant
   activeDays ActiveDay[]
+  suspendedAt     DateTime? @map("suspended_at") // compte bloqué par l'administration
+  suspendedReason String?   @map("suspended_reason") // interne, jamais montré au commerçant
+  adminNote       String?   @map("admin_note")
+  adminActions    AdminAction[]
   payouts   Payout[]
   monthlyContacts MonthlyContact[]
   payments  Payment[]
@@ -58,6 +62,20 @@ model User {
   
 // } 
 
+/// Journal des actions faites par l'administration sur un compte
+model AdminAction {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  admin     String // email de l'administrateur
+  title     String
+  detail    String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("admin_actions")
+}
+
 /// Jours où le commerçant a ouvert son espace (heure de Douala)
 model ActiveDay {
   userId String   @map("user_id")
@@ -75,6 +93,7 @@ model Payment {
   userId     String    @map("user_id")
   user       User      @relation(fields: [userId], references: [id])
   plan       String
+  months     Int       @default(1)
   amount     Int
   phone      String
   status     String    @default("PENDING") // PENDING, SUCCESS, FAILED
